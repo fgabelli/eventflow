@@ -270,6 +270,10 @@ const PASS_MODEL_DIR = path.join(PASS_CERTS_DIR, "ticketto.pass");
 
 async function generateApplePass(attendee, eventData, orgData, attendeeDocId, lang = 'it') {
   try {
+    if (eventData?.isOnline) {
+      console.log("ℹ️ Apple Wallet skipped: online event");
+      return null;
+    }
     if (!attendee.qrCode) {
       console.warn("⚠️ Apple Wallet skipped: qrCode is empty");
       return null;
@@ -366,6 +370,10 @@ const WALLET_SERVICE_ACCOUNT = "eventflow-3541b@appspot.gserviceaccount.com";
 
 async function generateGoogleWalletLink(attendee, eventData, orgData, attendeeDocId, lang = 'it') {
   try {
+    if (eventData?.isOnline) {
+      console.log("ℹ️ Google Wallet skipped: online event");
+      return null;
+    }
     if (!attendee.qrCode) {
       console.warn("⚠️ Google Wallet skipped: qrCode is empty");
       return null;
@@ -754,7 +762,10 @@ function buildConfirmationEmail(attendee, event, org, timeSlot, walletPassUrl, g
     timeZone: "Europe/Rome",
   });
 
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(attendee.qrCode)}`;
+  const showQrCode = !event.isOnline && Boolean(attendee.qrCode);
+  const qrCodeUrl = showQrCode
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(attendee.qrCode)}`
+    : null;
 
   const timeSlotHtml = timeSlot
     ? `<tr>
@@ -769,7 +780,7 @@ function buildConfirmationEmail(attendee, event, org, timeSlot, walletPassUrl, g
     locationHtml = `<tr>
         <td style="padding: 8px 0; color: #6B7280; font-size: 14px;">${t(lang, 'email', 'onlineEventLabel')}</td>
         <td style="padding: 8px 0; text-align: right; font-weight: 600; font-size: 14px; color: #0E6B52;">
-          <a href="${event.meetingUrl}" style="color: #0E6B52; text-decoration: none;">${t(lang, 'email', 'joinStreamLabel')}</a>
+          <a href="${event.meetingUrl}" target="_blank" rel="noopener" style="color: #0E6B52; text-decoration: underline;">${t(lang, 'email', 'joinStreamLabel')}</a>
         </td>
       </tr>`;
   } else if (event.location || mapUrl) {
@@ -862,7 +873,8 @@ function buildConfirmationEmail(attendee, event, org, timeSlot, walletPassUrl, g
             </td>
           </tr>
 
-          <!-- QR Code -->
+          <!-- QR Code (in-person only) or Online Join Link -->
+          ${showQrCode ? `
           <tr>
             <td style="padding: 20px 32px 24px 32px; text-align: center;">
               <p style="margin: 0 0 16px 0; font-size: 14px; font-weight: 600; color: #101410;">${t(lang, 'email', 'qrTitle')}</p>
@@ -871,7 +883,18 @@ function buildConfirmationEmail(attendee, event, org, timeSlot, walletPassUrl, g
               </div>
               <p style="margin: 12px 0 0 0; font-size: 12px; color: #6B7280;">${t(lang, 'email', 'qrHint')}</p>
             </td>
-          </tr>
+          </tr>` : (event.isOnline && event.meetingUrl ? `
+          <tr>
+            <td style="padding: 20px 32px 24px 32px; text-align: center;">
+              <div style="background-color: #F0FDF4; border: 1px solid #BBF7D0; border-radius: 12px; padding: 20px;">
+                <p style="margin: 0 0 14px 0; font-size: 14px; font-weight: 600; color: #101410;">${t(lang, 'email', 'onlineEventLabel')}</p>
+                <a href="${event.meetingUrl}" target="_blank" rel="noopener" style="display: inline-block; background-color: #0E6B52; color: #FFFFFF; text-decoration: none; font-weight: 700; font-size: 15px; padding: 13px 28px; border-radius: 10px;">
+                  ${t(lang, 'email', 'joinStreamLabel')}
+                </a>
+                <p style="margin: 12px 0 0 0; font-size: 12px; color: #6B7280; word-break: break-all;">${event.meetingUrl}</p>
+              </div>
+            </td>
+          </tr>` : "")}
 
           <!-- Wallet Section -->
           ${(walletPassUrl || googleWalletUrl) ? `
@@ -1253,9 +1276,9 @@ exports.onAttendeeCreated = onDocumentCreated(
         timeSlot = eventData.timeSlots.find((s) => s.id === attendee.timeSlotId);
       }
 
-      // Generate Apple Wallet pass (Pro/Business only)
+      // Generate Apple Wallet pass (Pro/Business only, in-person only)
       let applePassBuffer = null;
-      if (isPaidPlan) {
+      if (isPaidPlan && !eventData.isOnline) {
         try {
           applePassBuffer = await generateApplePass(attendee, eventData, orgData, event.data.id, lang);
         } catch (walletErr) {
@@ -1263,9 +1286,9 @@ exports.onAttendeeCreated = onDocumentCreated(
         }
       }
 
-      // Generate Google Wallet link (Pro/Business only - enabled after Google approval 2026-11-10)
+      // Generate Google Wallet link (Pro/Business only, in-person only - enabled after Google approval 2026-11-10)
       let googleWalletUrl = null;
-      if (isPaidPlan) {
+      if (isPaidPlan && !eventData.isOnline) {
         try {
           googleWalletUrl = await generateGoogleWalletLink(attendee, eventData, orgData, event.data.id, lang);
         } catch (walletErr) {
@@ -1618,9 +1641,9 @@ exports.resendAttendeeConfirmation = onRequest(
         timeSlot = eventData.timeSlots.find((s) => s.id === attendee.timeSlotId);
       }
 
-      // Generate Apple Wallet pass (Pro/Business only)
+      // Generate Apple Wallet pass (Pro/Business only, in-person only)
       let applePassBuffer = null;
-      if (isPaidPlan) {
+      if (isPaidPlan && !eventData.isOnline) {
         try {
           applePassBuffer = await generateApplePass(attendee, eventData, orgData, attendeeId, lang);
         } catch (walletErr) {
@@ -1628,9 +1651,9 @@ exports.resendAttendeeConfirmation = onRequest(
         }
       }
 
-      // Generate Google Wallet link (Pro/Business only - enabled after Google approval 2026-11-10)
+      // Generate Google Wallet link (Pro/Business only, in-person only - enabled after Google approval 2026-11-10)
       let googleWalletUrl = null;
-      if (isPaidPlan) {
+      if (isPaidPlan && !eventData.isOnline) {
         try {
           googleWalletUrl = await generateGoogleWalletLink(attendee, eventData, orgData, attendeeId, lang);
         } catch (walletErr) {
