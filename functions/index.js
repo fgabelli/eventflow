@@ -653,7 +653,9 @@ function buildCalendarDescription(event, lang = "it") {
   if (event?.isOnline && typeof event.meetingUrl === "string" && event.meetingUrl.trim()) {
     parts.push(`${t(lang, "email", "calendarMeetingLabel")}: ${event.meetingUrl.trim()}`);
   }
-  parts.push(t(lang, "email", "calendarQrNote"));
+  if (!event?.isOnline) {
+    parts.push(t(lang, "email", "calendarQrNote"));
+  }
   return parts.join("\n\n");
 }
 
