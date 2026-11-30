@@ -1554,10 +1554,15 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                AppLocalizations.of(_localizedCtx ?? context)['payment_email_notice'],
+                AppLocalizations.of(_localizedCtx ?? context)[
+                    event.isOnline ? 'payment_email_notice_online' : 'payment_email_notice'],
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 14, color: AppColors.textTertiary, height: 1.5),
               ),
+              if (event.isOnline) ...[
+                const SizedBox(height: 24),
+                _buildOnlineAccessCard(event),
+              ],
               if (event.price != null) ...[
                 const SizedBox(height: 24),
                 Container(
@@ -1619,8 +1624,8 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
               ),
               const SizedBox(height: 8),
 
-              // QR Code
-              if (_qrCodeData != null) ...[
+              // QR Code (in-person events only) or Online Event Link
+              if (!event.isOnline && _qrCodeData != null) ...[
                 const SizedBox(height: 24),
                 Container(
                   padding: const EdgeInsets.all(20),
@@ -1664,6 +1669,9 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
                     ],
                   ),
                 ),
+              ] else if (event.isOnline) ...[
+                const SizedBox(height: 24),
+                _buildOnlineAccessCard(event),
               ],
 
               const SizedBox(height: 20),
@@ -1706,7 +1714,11 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.screenshot_outlined, color: AppColors.primary, size: 20),
+                    Icon(
+                      event.isOnline ? Icons.email_outlined : Icons.screenshot_outlined,
+                      color: AppColors.primary,
+                      size: 20,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
@@ -1721,6 +1733,63 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildOnlineAccessCard(EventModel event) {
+    final l10n = AppLocalizations.of(_localizedCtx ?? context);
+    final meetingUrl = event.meetingUrl?.trim();
+    final hasMeetingUrl = meetingUrl != null && meetingUrl.isNotEmpty;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withValues(alpha: 0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Icon(
+            hasMeetingUrl ? Icons.videocam_outlined : Icons.mark_email_read_outlined,
+            color: AppColors.primary,
+            size: 32,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            l10n['online_event_access_title'],
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
+          if (hasMeetingUrl) ...[
+            ElevatedButton.icon(
+              onPressed: () => openExternalUrl(meetingUrl),
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: Text(l10n['online_join_button']),
+            ),
+            const SizedBox(height: 8),
+            SelectableText(
+              meetingUrl,
+              style: TextStyle(color: AppColors.textTertiary, fontSize: 12),
+              textAlign: TextAlign.center,
+            ),
+          ] else
+            Text(
+              l10n['online_link_via_email'],
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 14, height: 1.4),
+              textAlign: TextAlign.center,
+            ),
+        ],
       ),
     );
   }
