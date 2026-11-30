@@ -54,15 +54,50 @@ class BadgePrintingService {
     return pdf.save();
   }
 
-  static pw.Widget _buildBadge(Attendee attendee, EventModel event, String orgName, pw.Font font, pw.Font fontBold) {
-    // Try to extract company role/name if available in custom data
-    String subTitle = attendee.category;
-    for (final key in attendee.customData.keys) {
-      if (key.toLowerCase().contains('azienda') || key.toLowerCase().contains('company')) {
-        subTitle = attendee.customData[key].toString();
-        break;
+  static const List<String> _companyKeywords = [
+    'azienda',
+    'società',
+    'societa',
+    'company',
+    'ente',
+    'organizzazione',
+  ];
+
+  static bool _matchesCompanyKeyword(String text) {
+    final lower = text.toLowerCase();
+    return _companyKeywords.any(lower.contains);
+  }
+
+  /// Resolves the subtitle shown below the attendee name on printed badges.
+  ///
+  /// Looks up the first custom field whose label matches a company/organization
+  /// keyword and reads `attendee.customData[field.id]`, falling back to legacy
+  /// key-based matching in `customData` and finally to `attendee.category`.
+  static String resolveBadgeSubtitle(Attendee attendee, EventModel event) {
+    for (final field in event.customFields) {
+      if (_matchesCompanyKeyword(field.label)) {
+        final value = attendee.customData[field.id]?.toString().trim();
+        if (value != null && value.isNotEmpty) {
+          return value;
+        }
       }
     }
+
+    // Legacy fallback: customData keyed directly by field name
+    for (final entry in attendee.customData.entries) {
+      if (_matchesCompanyKeyword(entry.key)) {
+        final value = entry.value?.toString().trim();
+        if (value != null && value.isNotEmpty) {
+          return value;
+        }
+      }
+    }
+
+    return attendee.category;
+  }
+
+  static pw.Widget _buildBadge(Attendee attendee, EventModel event, String orgName, pw.Font font, pw.Font fontBold) {
+    final subTitle = resolveBadgeSubtitle(attendee, event);
 
     return pw.Container(
       decoration: pw.BoxDecoration(
