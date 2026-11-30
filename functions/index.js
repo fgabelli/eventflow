@@ -78,6 +78,8 @@ const i18nStrings = {
       reminderSubtitle: 'Non dimenticare, ci vediamo presto!',
       reminderBody: 'Ti ricordiamo che l\'evento <strong style="color: #1A1A2E;">{{eventTitle}}</strong> si avvicina. Ecco i dettagli:',
       reminderNote: 'Ricorda di portare con te il QR code ricevuto nella mail di conferma per un check-in rapido all\'ingresso.',
+      reminderNoteOnline: 'Al momento dell\'evento usa il link qui sotto per collegarti.',
+      reminderNoteOnlineNoLink: 'Al momento dell\'evento potrai collegarti tramite il link fornito dall\'organizzatore.',
       // Thank you email
       thankYouSubject: 'Grazie per aver partecipato a {{eventTitle}}',
       thankYouTitle: '🙏 Grazie!',
@@ -159,6 +161,8 @@ const i18nStrings = {
       reminderSubtitle: 'Don\'t forget, see you soon!',
       reminderBody: 'Just a reminder that <strong style="color: #1A1A2E;">{{eventTitle}}</strong> is coming up. Here are the details:',
       reminderNote: 'Remember to bring the QR code you received in the confirmation email for a quick check-in at the entrance.',
+      reminderNoteOnline: 'When it\'s time for the event, use the link below to join.',
+      reminderNoteOnlineNoLink: 'When it\'s time for the event, you can join using the link provided by the organizer.',
       // Thank you email
       thankYouSubject: 'Thanks for attending {{eventTitle}}',
       thankYouTitle: '🙏 Thank you!',
@@ -4216,17 +4220,27 @@ function buildReminderEmail(attendee, event, org, lang = 'it') {
   const safeOrgName = escapeScheduledEmailHtml(org?.name || "Ticketto");
   const customMessageHtml = buildScheduledEmailCustomMessageHtml(event.reminderCustomMessage, "#F59E0B");
 
+  const meetingUrl = event.isOnline && typeof event.meetingUrl === "string" ? event.meetingUrl.trim() : "";
+  const safeMeetingUrl = meetingUrl ? escapeScheduledEmailHtml(meetingUrl) : "";
   const reminderMapUrl = getEventMapUrl(event);
   const safeMapUrl = reminderMapUrl ? escapeScheduledEmailHtml(reminderMapUrl) : "";
-  const locationHtml = (safeLocation || safeMapUrl)
-    ? `<tr>
+  let locationHtml = "";
+  if (event.isOnline && safeMeetingUrl) {
+    locationHtml = `<tr>
+        <td style="padding: 8px 0; color: #6B7280; font-size: 14px;">${t(lang, 'email', 'onlineEventLabel')}</td>
+        <td style="padding: 8px 0; text-align: right; font-weight: 600; font-size: 14px; color: #0E6B52;">
+          <a href="${safeMeetingUrl}" target="_blank" rel="noopener" style="color: #0E6B52; text-decoration: underline;">${t(lang, 'email', 'joinStreamLabel')}</a>
+        </td>
+      </tr>`;
+  } else if (safeLocation || safeMapUrl) {
+    locationHtml = `<tr>
         <td style="padding: 8px 0; color: #6B7280; font-size: 14px; vertical-align: top;">${t(lang, 'email', 'locationLabel')}</td>
         <td style="padding: 8px 0; text-align: right; font-weight: 600; font-size: 14px; color: #1A1A2E;">
           ${safeLocation ? `<div>${safeMapUrl ? `<a href="${safeMapUrl}" target="_blank" rel="noopener" style="color: #1A1A2E; text-decoration: none;">${safeLocation}</a>` : safeLocation}</div>` : ""}
           ${safeMapUrl ? `<div style="margin-top: 4px;"><a href="${safeMapUrl}" target="_blank" rel="noopener" style="color: #0E6B52; text-decoration: underline; font-weight: 600; font-size: 13px;">📍 ${t(lang, 'email', 'openInMapsLabel')}</a></div>` : ""}
         </td>
-      </tr>`
-    : "";
+      </tr>`;
+  }
 
   return `<!DOCTYPE html>
 <html lang="${lang}">
@@ -4287,7 +4301,18 @@ ${customMessageHtml}
           <!-- Note -->
           <tr>
             <td style="padding: 24px 32px; text-align: center;">
+              ${event.isOnline ? `
+              <p style="margin: 0; font-size: 14px; color: #6B7280; line-height: 1.6;">${safeMeetingUrl ? t(lang, 'email', 'reminderNoteOnline') : t(lang, 'email', 'reminderNoteOnlineNoLink')}</p>
+              ${safeMeetingUrl ? `
+              <div style="margin-top: 14px;">
+                <a href="${safeMeetingUrl}" target="_blank" rel="noopener" style="display: inline-block; background-color: #0E6B52; color: #FFFFFF; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 10px;">
+                  ${t(lang, 'email', 'joinStreamLabel')}
+                </a>
+                <p style="margin: 10px 0 0 0; font-size: 12px; color: #6B7280; word-break: break-all;">${safeMeetingUrl}</p>
+              </div>` : ""}
+              ` : `
               <p style="margin: 0; font-size: 14px; color: #6B7280; line-height: 1.6;">${t(lang, 'email', 'reminderNote')}</p>
+              `}
             </td>
           </tr>
 
