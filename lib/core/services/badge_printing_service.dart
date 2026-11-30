@@ -54,30 +54,45 @@ class BadgePrintingService {
     return pdf.save();
   }
 
-  static const List<String> _companyKeywords = [
+  static const Set<String> _companyKeywords = {
     'azienda',
     'società',
     'societa',
     'company',
     'ente',
     'organizzazione',
-  ];
+  };
+
+  static final RegExp _wordSplitRegex = RegExp(r'[^a-zA-ZÀ-ÿ0-9]+');
 
   static bool _matchesCompanyKeyword(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || trimmed.length > 40) return false;
+    final words = trimmed.toLowerCase().split(_wordSplitRegex);
+    return words.any((w) => w.isNotEmpty && _companyKeywords.contains(w));
+  }
+
+  static String? _extractNonBooleanText(dynamic rawValue) {
+    if (rawValue == null || rawValue is bool) return null;
+    final text = rawValue.toString().trim();
+    if (text.isEmpty) return null;
     final lower = text.toLowerCase();
-    return _companyKeywords.any(lower.contains);
+    if (lower == 'true' || lower == 'false') return null;
+    return text;
   }
 
   /// Resolves the subtitle shown below the attendee name on printed badges.
   ///
-  /// Looks up the first custom field whose label matches a company/organization
-  /// keyword and reads `attendee.customData[field.id]`, falling back to legacy
-  /// key-based matching in `customData` and finally to `attendee.category`.
+  /// Looks up the first non-checkbox custom field with a short label matching a
+  /// whole company/organization word and reads `attendee.customData[field.id]`,
+  /// falling back to legacy key-based matching in `customData` and finally to
+  /// `attendee.category`.
   static String resolveBadgeSubtitle(Attendee attendee, EventModel event) {
     for (final field in event.customFields) {
+      if (field.type == 'checkbox') continue;
       if (_matchesCompanyKeyword(field.label)) {
-        final value = attendee.customData[field.id]?.toString().trim();
-        if (value != null && value.isNotEmpty) {
+        final value = _extractNonBooleanText(attendee.customData[field.id]);
+        if (value != null) {
           return value;
         }
       }
@@ -86,8 +101,8 @@ class BadgePrintingService {
     // Legacy fallback: customData keyed directly by field name
     for (final entry in attendee.customData.entries) {
       if (_matchesCompanyKeyword(entry.key)) {
-        final value = entry.value?.toString().trim();
-        if (value != null && value.isNotEmpty) {
+        final value = _extractNonBooleanText(entry.value);
+        if (value != null) {
           return value;
         }
       }
