@@ -360,15 +360,16 @@ class _CheckInScreenState extends ConsumerState<CheckInScreen> {
       return;
     }
 
+    if (org == null) return;
+
     try {
-      var queryRef = FirebaseFirestore.instance
+      final query = await FirebaseFirestore.instance
           .collection(Collections.attendees)
           .where('eventId', isEqualTo: _selectedEventId)
-          .where('qrCode', isEqualTo: qrCode);
-      if (org != null) {
-        queryRef = queryRef.where('orgId', isEqualTo: org.id);
-      }
-      final query = await queryRef.limit(1).get();
+          .where('qrCode', isEqualTo: qrCode)
+          .where('orgId', isEqualTo: org.id)
+          .limit(1)
+          .get();
 
       if (query.docs.isEmpty) {
         setState(() {
