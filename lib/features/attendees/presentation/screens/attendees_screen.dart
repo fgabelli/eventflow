@@ -268,6 +268,7 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
           }
 
           if (snapshot.hasError) {
+            debugPrint('Errore caricamento partecipanti: ${snapshot.error}');
             return Padding(
               padding: const EdgeInsets.all(40),
               child: Center(
@@ -278,7 +279,7 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
                     Text(AppLocalizations.of(context)['error_loading_attendees'], style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 8),
                     Text(
-                      '${snapshot.error}',
+                      'Si è verificato un problema nel caricamento dei partecipanti. Riprova.',
                       style: Theme.of(context).textTheme.bodySmall,
                       textAlign: TextAlign.center,
                     ),
@@ -454,11 +455,12 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
         );
       }
     } catch (e) {
+      debugPrint('Errore durante il rimborso: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Errore durante il rimborso: $e'),
+          const SnackBar(
+            content: Text('Impossibile completare il rimborso. Riprova più tardi.'),
             backgroundColor: AppColors.error,
           ),
         );
@@ -966,9 +968,13 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
         ),
       );
     } catch (e) {
+      debugPrint('Errore esportazione CSV evento: $e');
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${AppLocalizations.of(context)['export_error']}: $e'), backgroundColor: AppColors.error),
+          const SnackBar(
+            content: Text('Impossibile esportare il file CSV. Riprova.'),
+            backgroundColor: AppColors.error,
+          ),
         );
       }
     }
@@ -1100,9 +1106,13 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
         );
       }
     } catch (e) {
+      debugPrint('Errore esportazione CSV completo: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${AppLocalizations.of(context)['export_error']}: $e'), backgroundColor: AppColors.error),
+          const SnackBar(
+            content: Text('Impossibile esportare il file CSV. Riprova.'),
+            backgroundColor: AppColors.error,
+          ),
         );
       }
     }
@@ -1702,11 +1712,15 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
         );
       }
     } catch (e) {
+      debugPrint('Errore importazione CSV: $e');
       // Close loading dialog if open
       if (mounted) {
         Navigator.of(context, rootNavigator: true).pop();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${AppLocalizations.of(context)['import_error']}: $e'), backgroundColor: AppColors.error),
+          const SnackBar(
+            content: Text('Impossibile completare l\'importazione CSV. Verifica il file e riprova.'),
+            backgroundColor: AppColors.error,
+          ),
         );
       }
     }
@@ -1864,9 +1878,13 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
 
       await BadgePrintingService.printA4Grid(attendees, event, org.name);
     } catch (e) {
+      debugPrint('Errore generazione badge A4: $e');
       if (mounted) {
+        final message = e is FirebaseException && e.code == 'permission-denied'
+            ? 'Permessi insufficienti per generare i badge PDF.'
+            : 'Impossibile generare i badge PDF. Riprova.';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${AppLocalizations.of(context)["error_generic_short"]}: $e'), backgroundColor: AppColors.error),
+          SnackBar(content: Text(message), backgroundColor: AppColors.error),
         );
       }
     }
@@ -1880,9 +1898,13 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
 
       await BadgePrintingService.printSingleLabel(attendee, event, org.name);
     } catch (e) {
+      debugPrint('Errore stampa badge singolo: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${AppLocalizations.of(context)["print_error"]}: $e'), backgroundColor: AppColors.error),
+          const SnackBar(
+            content: Text('Impossibile stampare il badge. Riprova.'),
+            backgroundColor: AppColors.error,
+          ),
         );
       }
     }
