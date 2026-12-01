@@ -10,11 +10,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:go_router/go_router.dart';
-import 'package:csv/csv.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:eventflow/core/theme/app_theme.dart';
 import 'package:eventflow/core/constants/app_constants.dart';
 import 'package:eventflow/core/models.dart';
+import 'package:eventflow/core/services/attendee_csv_export_service.dart';
 import 'package:eventflow/features/auth/presentation/providers/auth_providers.dart';
 import 'package:eventflow/features/events/presentation/screens/events_screen.dart';
 import 'package:eventflow/core/l10n/app_localizations.dart';
@@ -524,16 +524,8 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
         const SnackBar(content: Text('Generating CSV...'), duration: Duration(seconds: 1)),
       );
 
-      // Fetch all attendees
-      final snapshot = await FirebaseFirestore.instance
-          .collection(Collections.attendees)
-          .where('eventId', isEqualTo: event.id)
-          .where('orgId', isEqualTo: event.orgId)
-          .get();
-
-      final attendees = snapshot.docs.map((d) => Attendee.fromFirestore(d)).toList();
-
-      if (attendees.isEmpty) {
+      final count = await AttendeeCsvExportService.exportEventAttendees(event);
+      if (count == 0) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(AppLocalizations.of(context)['no_attendees_export']), backgroundColor: AppColors.warning),
@@ -542,74 +534,13 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
         return;
       }
 
-      // Collect all unique custom data keys
-      final customKeys = <String>{};
-      for (final a in attendees) {
-        customKeys.addAll(a.customData.keys);
-      }
-      final sortedCustomKeys = customKeys.toList()..sort();
-
-      // Build custom field label lookup (id -> label)
-      final fieldLabelMap = <String, String>{};
-      for (final cf in event.customFields) {
-        fieldLabelMap[cf.id] = cf.label;
-      }
-
-      // Build CSV header
-      final header = [
-        'First Name', 'Last Name', 'Email', 'Phone',
-        'Category', 'Status', 'Check-in Status', 'Check-in Time',
-        'Time Slot', 'Registered At',
-        'Privacy Policy Accepted', 'Marketing Consent', 'Photo/Video Release',
-        ...sortedCustomKeys.map((k) => fieldLabelMap[k] ?? k),
-      ];
-
-      // Build rows
-      final rows = <List<String>>[header];
-      for (final a in attendees) {
-        // Resolve time slot label
-        String slotLabel = '';
-        if (a.timeSlotId != null) {
-          final slot = event.timeSlots.where((s) => s.id == a.timeSlotId).firstOrNull;
-          slotLabel = slot != null ? '${slot.label} (${slot.startTime}-${slot.endTime})' : a.timeSlotId!;
-        }
-
-        rows.add([
-          a.firstName,
-          a.lastName,
-          a.email,
-          a.phone ?? '',
-          a.category,
-          a.status.name,
-          a.checkInStatus.name,
-          a.checkInTime != null ? '${a.checkInTime!.day}/${a.checkInTime!.month}/${a.checkInTime!.year} ${a.checkInTime!.hour.toString().padLeft(2, '0')}:${a.checkInTime!.minute.toString().padLeft(2, '0')}' : '',
-          slotLabel,
-          '${a.registeredAt.day}/${a.registeredAt.month}/${a.registeredAt.year} ${a.registeredAt.hour.toString().padLeft(2, '0')}:${a.registeredAt.minute.toString().padLeft(2, '0')}',
-          a.privacyAccepted ? 'Sì' : 'No',
-          !a.marketingConsentShown ? '' : (a.marketingConsent ? 'Sì' : 'No'),
-          a.photoConsent == null ? '' : (a.photoConsent! ? 'Sì' : 'No'),
-          ...sortedCustomKeys.map((k) {
-            final v = a.customData[k];
-            if (v is bool) return v ? 'Sì' : 'No';
-            return v?.toString() ?? '';
-          }),
-        ]);
-      }
-
-      final csvString = CsvCodec().encoder.convert(rows);
-
-      if (kIsWeb) {
-        // Web download via blob
-        _downloadWebFile(csvString, '${event.title.replaceAll(' ', '_')}_attendees.csv');
-      }
-
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               kIsWeb
-                ? '${attendees.length} partecipanti esportati — CSV scaricato!'
-                : '${attendees.length} partecipanti esportati',
+                ? '$count partecipanti esportati — CSV scaricato!'
+                : '$count partecipanti esportati',
             ),
             backgroundColor: AppColors.success,
             duration: const Duration(seconds: 3),
@@ -623,18 +554,6 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
         );
       }
     }
-  }
-
-  void _downloadWebFile(String content, String fileName) {
-    // ignore: avoid_web_libraries_in_flutter
-    // Use universal_html for web file download
-    final bytes = utf8.encode(content);
-    final blob = html.Blob([bytes], 'text/csv;charset=utf-8');
-    final url = html.Url.createObjectUrlFromBlob(blob);
-    html.AnchorElement(href: url)
-      ..setAttribute('download', fileName)
-      ..click();
-    html.Url.revokeObjectUrl(url);
   }
 
   Future<void> _duplicateEvent(EventModel event) async {

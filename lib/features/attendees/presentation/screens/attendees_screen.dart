@@ -1,6 +1,4 @@
 import 'dart:convert';
-// ignore: avoid_web_libraries_in_flutter
-import 'dart:html' as html;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +16,7 @@ import 'package:eventflow/core/utils/feature_gate.dart';
 import 'package:eventflow/features/auth/presentation/providers/auth_providers.dart';
 import 'package:eventflow/core/l10n/app_localizations.dart';
 import 'package:eventflow/core/widgets/help_tip.dart';
+import 'package:eventflow/core/services/attendee_csv_export_service.dart';
 import 'package:eventflow/core/services/badge_printing_service.dart';
 import 'package:eventflow/core/analytics/analytics_service.dart';
 import 'package:eventflow/core/widgets/mobile_settings_button.dart';
@@ -74,6 +73,8 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
                   onSelected: (val) {
                     if (val == 'badges' && org != null) {
                       _exportBadgesA4(context, org);
+                    } else if (val == 'export_event_csv') {
+                      _exportSelectedEventCSV(context);
                     } else if (val == 'export_csv') {
                       _exportAllAttendeesCSV(context);
                     } else if (val == 'import_csv') {
@@ -88,6 +89,15 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
                           dense: true,
                           leading: Icon(Icons.picture_as_pdf_rounded),
                           title: Text('Stampa Badge (A4)'),
+                        ),
+                      ),
+                    if (_selectedEventId != null)
+                      const PopupMenuItem(
+                        value: 'export_event_csv',
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.file_download_outlined),
+                          title: Text('Esporta CSV evento'),
                         ),
                       ),
                     const PopupMenuItem(
@@ -117,6 +127,12 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
                     onPressed: () => _exportBadgesA4(context, org),
                     icon: const Icon(Icons.picture_as_pdf_rounded),
                     tooltip: 'Stampa Badge (A4)', 
+                  ),
+                if (_selectedEventId != null)
+                  IconButton(
+                    onPressed: () => _exportSelectedEventCSV(context),
+                    icon: const Icon(Icons.file_download_outlined),
+                    tooltip: 'Esporta CSV evento',
                   ),
                 IconButton(
                   onPressed: () => _exportAllAttendeesCSV(context),
@@ -911,16 +927,51 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
     );
   }
 
-  void _downloadWebFile(String content, String fileName) {
-    if (!kIsWeb) return;
-    // ignore: avoid_web_libraries_in_flutter
-    final bytes = utf8.encode(content);
-    final blob = html.Blob([bytes], 'text/csv;charset=utf-8');
-    final url = html.Url.createObjectUrlFromBlob(blob);
-    html.AnchorElement(href: url)
-      ..setAttribute('download', fileName)
-      ..click();
-    html.Url.revokeObjectUrl(url);
+  Future<void> _exportSelectedEventCSV(BuildContext context) async {
+    final org = ref.read(currentOrgProvider).value;
+    if (org == null || _selectedEventId == null) return;
+
+    try {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Generating CSV...'), duration: Duration(seconds: 1)),
+      );
+
+      final eventDoc = await FirebaseFirestore.instance
+          .collection(Collections.events)
+          .doc(_selectedEventId)
+          .get();
+      if (!eventDoc.exists) return;
+
+      final event = EventModel.fromFirestore(eventDoc);
+      if (event.orgId != org.id) return;
+
+      final count = await AttendeeCsvExportService.exportEventAttendees(event);
+      if (!context.mounted) return;
+      if (count == 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(AppLocalizations.of(context)['no_attendees_export']), backgroundColor: AppColors.warning),
+        );
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            kIsWeb
+                ? '$count partecipanti esportati — CSV scaricato!'
+                : '$count partecipanti esportati',
+          ),
+          backgroundColor: AppColors.success,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${AppLocalizations.of(context)['export_error']}: $e'), backgroundColor: AppColors.error),
+        );
+      }
+    }
   }
 
   Future<void> _exportAllAttendeesCSV(BuildContext context) async {
@@ -1032,7 +1083,7 @@ class _AttendeesScreenState extends ConsumerState<AttendeesScreen> {
 
       final csvString = CsvCodec().encoder.convert(rows);
       if (kIsWeb) {
-        _downloadWebFile(csvString, 'ticketto_attendees_db_dump.csv');
+        AttendeeCsvExportService.downloadWebFile(csvString, 'ticketto_attendees_db_dump.csv');
       }
 
       if (mounted) {
