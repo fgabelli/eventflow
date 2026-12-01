@@ -75,10 +75,11 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   }
 
   Future<void> _handleSubscribe(SubscriptionPlan plan) async {
-    if (plan == _currentPlan) return;
-    
     final org = ref.read(currentOrgProvider).value;
     if (org == null) return;
+
+    final isTrialForThisPlan = org.isManualTrial && plan == org.plan;
+    if (plan == _currentPlan && !isTrialForThisPlan) return;
 
     setState(() => _isLoading = true);
 
@@ -479,11 +480,16 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   }
 
   Widget _buildPlanCard(SubscriptionPlan plan, {bool highlighted = false}) {
-    final isCurrent = plan == _currentPlan;
+    final org = ref.watch(currentOrgProvider).value;
+    final isManualTrialPlan = org != null && org.isManualTrial && plan == org.plan;
+    final isCurrent = plan == _currentPlan && !isManualTrialPlan;
     final price = _isYearly ? plan.yearlyPrice : plan.monthlyPrice;
     final monthlyEquiv = _isYearly && plan.yearlyPrice > 0
         ? (plan.yearlyPrice / 12).round()
         : plan.monthlyPrice;
+    final trialDateStr = isManualTrialPlan && org.trialEndsAt != null
+        ? DateFormat('dd/MM/yyyy').format(org.trialEndsAt!)
+        : null;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
@@ -492,7 +498,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: highlighted ? AppColors.primary : (isCurrent ? AppColors.success : AppColors.border),
-          width: highlighted || isCurrent ? 2 : 1,
+          width: highlighted || isCurrent || isManualTrialPlan ? 2 : 1,
         ),
         boxShadow: highlighted
             ? [
@@ -560,6 +566,23 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                           ),
                         ),
                       ),
+                    ] else if (isManualTrialPlan) ...[
+                      const SizedBox(width: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: AppColors.warning.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'IN PROVA',
+                          style: TextStyle(
+                            color: AppColors.warning,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     ],
                   ],
                 ),
@@ -616,6 +639,20 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                       style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
                     ),
                   ),
+                if (isManualTrialPlan)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      trialDateStr != null
+                          ? 'In prova fino al $trialDateStr'
+                          : 'Piano in prova',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.warning,
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 24),
 
                 // CTA Button
@@ -653,7 +690,9 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                                     )
                                   : Text(
-                                      _currentPlan.index < plan.index ? 'Aggiorna a ${plan.label}' : 'Cambia piano',
+                                      isManualTrialPlan
+                                          ? 'Attiva ${plan.label}'
+                                          : (_currentPlan.index < plan.index ? 'Aggiorna a ${plan.label}' : 'Cambia piano'),
                                       style: const TextStyle(fontWeight: FontWeight.w600),
                                     ),
                             ),

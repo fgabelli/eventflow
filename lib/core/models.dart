@@ -26,6 +26,7 @@ class Organization {
   final String? stripeSubscriptionId;
   final String? subscriptionStatus;
   final DateTime? subscriptionCancelAt;
+  final DateTime? trialEndsAt;
 
   Organization({
     required this.id,
@@ -49,10 +50,14 @@ class Organization {
     this.stripeSubscriptionId,
     this.subscriptionStatus,
     this.subscriptionCancelAt,
+    this.trialEndsAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
   bool get hasActiveStripe => paymentMode == 'standard' && stripeChargesEnabled;
   bool get isStripePending => stripeConnectStatus == 'pending' || stripeConnectStatus == 'pending_verification';
+  bool get isManualTrial =>
+      subscriptionStatus == 'trialing' &&
+      (stripeSubscriptionId == null || stripeSubscriptionId!.isEmpty);
   bool get hasManageableSubscription =>
       stripeSubscriptionId != null &&
       stripeSubscriptionId!.isNotEmpty &&
@@ -84,8 +89,15 @@ class Organization {
       blocked: data['blocked'] == true,
       stripeSubscriptionId: data['stripeSubscriptionId'] as String?,
       subscriptionStatus: data['subscriptionStatus'] as String?,
-      subscriptionCancelAt: (data['subscriptionCancelAt'] as Timestamp?)?.toDate(),
+      subscriptionCancelAt: _parseOptionalDate(data['subscriptionCancelAt']),
+      trialEndsAt: _parseOptionalDate(data['trialEndsAt']),
     );
+  }
+
+  static DateTime? _parseOptionalDate(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is String) return DateTime.tryParse(value);
+    return null;
   }
 
   Map<String, dynamic> toFirestore() => {
