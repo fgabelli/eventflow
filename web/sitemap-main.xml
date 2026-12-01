@@ -26,6 +26,10 @@
     <priority>0.5</priority>
   </url>
   <url>
+    <loc>https://ticketto.it/dpa/</loc>
+    <lastmod>2026-12-01</lastmod>
+  </url>
+  <url>
     <loc>https://ticketto.it/terms/</loc>
     <lastmod>2026-04-18</lastmod>
     <priority>0.5</priority>

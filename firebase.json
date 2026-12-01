@@ -117,6 +117,10 @@
                 "destination": "/terms/index.html"
             },
             {
+                "source": "/dpa",
+                "destination": "/dpa/index.html"
+            },
+            {
                 "source": "/prezzi",
                 "destination": "/prezzi/index.html"
             },
