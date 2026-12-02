@@ -167,7 +167,8 @@ service cloud.firestore {
       allow read: if isAuth() && isOrgMember(resource.data.orgId);
       // Allow org staff OR public self-registration (must have required fields)
       allow create: if !isOrgBlocked(request.resource.data.orgId) && (
-        (isAuth() && isOrgStaff(request.resource.data.orgId))
+        (isAuth() && isOrgStaff(request.resource.data.orgId)
+          && request.resource.data.get('source', '') != 'public_form')
         || (
           request.resource.data.keys().hasAll(['eventId', 'orgId', 'firstName', 'lastName', 'email', 'qrCode', 'status'])
           && request.resource.data.eventId is string

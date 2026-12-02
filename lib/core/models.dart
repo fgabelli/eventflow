@@ -724,6 +724,7 @@ class Attendee {
   final String? paymentStatus;
   final String? paymentId;
   final double? paymentAmount;
+  final String? source;
 
   Attendee({
     required this.id,
@@ -751,6 +752,7 @@ class Attendee {
     this.paymentStatus,
     this.paymentId,
     this.paymentAmount,
+    this.source,
   }) : registeredAt = registeredAt ?? DateTime.now();
 
   String get fullName => '$firstName $lastName';
@@ -789,6 +791,7 @@ class Attendee {
       paymentStatus: data['paymentStatus'],
       paymentId: data['paymentId'],
       paymentAmount: (data['paymentAmount'] as num?)?.toDouble(),
+      source: data['source'] as String?,
     );
   }
 
@@ -823,6 +826,7 @@ class Attendee {
     if (paymentStatus != null) 'paymentStatus': paymentStatus,
     if (paymentId != null) 'paymentId': paymentId,
     if (paymentAmount != null) 'paymentAmount': paymentAmount,
+    if (source != null) 'source': source,
   };
 
   Attendee copyWith({
@@ -841,6 +845,7 @@ class Attendee {
     String? paymentStatus,
     String? paymentId,
     double? paymentAmount,
+    String? source,
   }) {
     return Attendee(
       id: id,
@@ -868,6 +873,7 @@ class Attendee {
       paymentStatus: paymentStatus ?? this.paymentStatus,
       paymentId: paymentId ?? this.paymentId,
       paymentAmount: paymentAmount ?? this.paymentAmount,
+      source: source ?? this.source,
     );
   }
 }

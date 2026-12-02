@@ -183,6 +183,7 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
         'photoConsent': photoConsent,
         'photoConsentAt': (photoConsent == true) ? nowTimestamp : null,
         'registeredAt': nowTimestamp,
+        'source': 'public_form',
       });
 
       // Register extra attendees in the same atomic batch (disabled for invite-only events)
@@ -216,6 +217,7 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
             'photoConsent': photoConsent,
             'photoConsentAt': (photoConsent == true) ? nowTimestamp : null,
             'registeredAt': nowTimestamp,
+            'source': 'public_form',
           });
         }
       }
