@@ -337,6 +337,7 @@ class EventModel {
   final bool isOnline;
   final String? meetingUrl;
   final bool allowGroupRegistration;
+  final bool inviteOnly;
   final bool showMarketingConsent;
   final bool showPhotoConsent;
   final String language; // Event language for attendee-facing content ('it' | 'en')
@@ -380,6 +381,7 @@ class EventModel {
     this.isOnline = false,
     this.meetingUrl,
     this.allowGroupRegistration = false,
+    this.inviteOnly = false,
     this.showMarketingConsent = true,
     this.showPhotoConsent = true,
     this.language = 'it',
@@ -434,6 +436,7 @@ class EventModel {
       isOnline: data['isOnline'] ?? false,
       meetingUrl: data['meetingUrl'],
       allowGroupRegistration: data['allowGroupRegistration'] ?? false,
+      inviteOnly: data['inviteOnly'] ?? false,
       showMarketingConsent: data['showMarketingConsent'] ?? true,
       showPhotoConsent: data['showPhotoConsent'] ?? true,
       language: data['language'] ?? 'it',
@@ -487,6 +490,7 @@ class EventModel {
     'isOnline': isOnline,
     'meetingUrl': meetingUrl,
     'allowGroupRegistration': allowGroupRegistration,
+    'inviteOnly': inviteOnly,
     'showMarketingConsent': showMarketingConsent,
     'showPhotoConsent': showPhotoConsent,
     'language': language,
@@ -529,6 +533,7 @@ class EventModel {
     bool? isOnline,
     String? meetingUrl,
     bool? allowGroupRegistration,
+    bool? inviteOnly,
     bool? showMarketingConsent,
     bool? showPhotoConsent,
     String? language,
@@ -571,6 +576,7 @@ class EventModel {
       isOnline: isOnline ?? this.isOnline,
       meetingUrl: meetingUrl ?? this.meetingUrl,
       allowGroupRegistration: allowGroupRegistration ?? this.allowGroupRegistration,
+      inviteOnly: inviteOnly ?? this.inviteOnly,
       showMarketingConsent: showMarketingConsent ?? this.showMarketingConsent,
       showPhotoConsent: showPhotoConsent ?? this.showPhotoConsent,
       language: language ?? this.language,
@@ -593,6 +599,49 @@ class EventModel {
       status == EventStatus.published &&
       !isFull &&
       !isRegistrationDeadlinePassed;
+}
+
+// ─── Guest List Entry (Invite-Only Events) ────────────────────────
+
+class GuestListEntry {
+  final String email;
+  final String? firstName;
+  final String? lastName;
+  final DateTime addedAt;
+  final String orgId;
+
+  GuestListEntry({
+    required this.email,
+    this.firstName,
+    this.lastName,
+    DateTime? addedAt,
+    required this.orgId,
+  }) : addedAt = addedAt ?? DateTime.now();
+
+  static String normalizeEmail(String email) => email.trim().toLowerCase();
+
+  String get fullName => [firstName, lastName]
+      .where((s) => s != null && s.trim().isNotEmpty)
+      .join(' ');
+
+  factory GuestListEntry.fromFirestore(DocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+    return GuestListEntry(
+      email: (data['email'] as String?) ?? doc.id,
+      firstName: data['firstName'] as String?,
+      lastName: data['lastName'] as String?,
+      addedAt: (data['addedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      orgId: (data['orgId'] as String?) ?? '',
+    );
+  }
+
+  Map<String, dynamic> toFirestore() => {
+    'email': normalizeEmail(email),
+    'firstName': firstName != null && firstName!.trim().isNotEmpty ? firstName!.trim() : null,
+    'lastName': lastName != null && lastName!.trim().isNotEmpty ? lastName!.trim() : null,
+    'addedAt': Timestamp.fromDate(addedAt),
+    'orgId': orgId,
+  };
 }
 
 // ─── Custom Field ──────────────────────────────────────────────────
