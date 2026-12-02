@@ -28,6 +28,7 @@ import 'package:eventflow/features/events/presentation/widgets/custom_fields_sec
 import 'package:eventflow/features/events/presentation/widgets/consent_settings_section.dart';
 import 'package:eventflow/features/events/presentation/widgets/scheduled_emails_section.dart';
 import 'package:eventflow/features/events/presentation/widgets/event_feedback_section.dart';
+import 'package:eventflow/features/events/presentation/widgets/guest_list_section.dart';
 
 class EventDetailScreen extends ConsumerStatefulWidget {
   final String eventId;
@@ -53,6 +54,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
   bool _showAttendeesCount = false;
   bool _isPaid = false;
   bool _allowGroupRegistration = false;
+  bool _inviteOnly = false;
   bool _showMarketingConsent = true;
   bool _showPhotoConsent = true;
   bool _isSaving = false;
@@ -148,6 +150,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
     _priceCtrl.text = event.price?.toStringAsFixed(2) ?? '';
     _isPaid = event.isPaid;
     _allowGroupRegistration = event.allowGroupRegistration;
+    _inviteOnly = event.inviteOnly;
     _showMarketingConsent = event.showMarketingConsent;
     _showPhotoConsent = event.showPhotoConsent;
     _hasTimeSlots = event.hasTimeSlots;
@@ -258,7 +261,8 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
         'notifyOrganizerOnNewRegistration': isPremiumPlan ? _notifyOrganizer : false,
         'printerIpAddress': _printerIpCtrl.text.trim().isEmpty ? null : _printerIpCtrl.text.trim(),
         'autoPrintOnCheckIn': _autoPrintOnCheckIn,
-        'allowGroupRegistration': _allowGroupRegistration,
+        'allowGroupRegistration': (isPremiumPlan && _inviteOnly) ? false : _allowGroupRegistration,
+        'inviteOnly': isPremiumPlan ? _inviteOnly : false,
         'showMarketingConsent': _showMarketingConsent,
         'showPhotoConsent': _showPhotoConsent,
       });
@@ -582,6 +586,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
         primaryColor: event.primaryColor,
         showAttendeesCount: event.showAttendeesCount,
         allowGroupRegistration: event.allowGroupRegistration,
+        inviteOnly: event.inviteOnly,
         showMarketingConsent: event.showMarketingConsent,
         showPhotoConsent: event.showPhotoConsent,
         reminderEnabled: event.reminderEnabled,
@@ -1635,6 +1640,14 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
           },
         ),
 
+        if (event.inviteOnly) ...[
+          const SizedBox(height: 24),
+          GuestListSection(
+            eventId: event.id,
+            orgId: event.orgId,
+          ),
+        ],
+
         const SizedBox(height: 24),
         EventFeedbackSection(
           eventId: event.id,
@@ -2342,7 +2355,52 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
               ),
             ),
             Switch(
-              value: _allowGroupRegistration,
+              value: _allowGroupRegistration && !_inviteOnly,
+              onChanged: _inviteOnly
+                  ? null
+                  : (v) {
+                      final plan = ref.read(currentOrgProvider).value?.plan ?? SubscriptionPlan.free;
+                      if (v && plan.isFree) {
+                        checkFeatureAccess(
+                          context: context,
+                          currentPlan: plan,
+                          requiredPlan: SubscriptionPlan.pro,
+                          featureName: 'Registrazione di gruppo',
+                        );
+                        return;
+                      }
+                      setState(() => _allowGroupRegistration = v);
+                    },
+              activeThumbColor: AppColors.primary,
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+
+        // Invite-Only Mode (Pro / Business)
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Text('Solo invitati', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                      const SizedBox(width: 6),
+                      const TicketBadge(label: 'PRO'),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Consenti l\'iscrizione solo alle email presenti nella lista invitati',
+                    style: TextStyle(color: AppColors.textTertiary, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            Switch(
+              value: _inviteOnly,
               onChanged: (v) {
                 final plan = ref.read(currentOrgProvider).value?.plan ?? SubscriptionPlan.free;
                 if (v && plan.isFree) {
@@ -2350,16 +2408,26 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
                     context: context,
                     currentPlan: plan,
                     requiredPlan: SubscriptionPlan.pro,
-                    featureName: 'Registrazione di gruppo',
+                    featureName: 'Solo invitati',
                   );
                   return;
                 }
-                setState(() => _allowGroupRegistration = v);
+                setState(() {
+                  _inviteOnly = v;
+                  if (v) _allowGroupRegistration = false;
+                });
               },
-              activeColor: AppColors.primary,
+              activeThumbColor: AppColors.primary,
             ),
           ],
         ),
+        if (_inviteOnly) ...[
+          const SizedBox(height: 12),
+          GuestListSection(
+            eventId: event.id,
+            orgId: event.orgId,
+          ),
+        ],
         const SizedBox(height: 16),
 
         // Time Slots Edit
