@@ -2419,6 +2419,10 @@ exports.stripeConnectWebhook = onRequest(
               }
             }
 
+            // Invite-only check (Admin SDK bypasses Firestore Rules, so enforce here too)
+            const eventDocForInvite = eventId ? await db.collection("events").doc(eventId).get() : null;
+            const isInviteOnly = Boolean(eventDocForInvite && eventDocForInvite.exists && eventDocForInvite.data().inviteOnly === true);
+
             // ─── Group registration (from pending_registrations) ───
             if (pendingRegId) {
               const pendingDoc = await db.collection("pending_registrations").doc(pendingRegId).get();
@@ -2433,7 +2437,14 @@ exports.stripeConnectWebhook = onRequest(
 
                 for (const att of allAttendees) {
                   if (!att.email) continue;
-                  const email = att.email.toLowerCase();
+                  const email = att.email.trim().toLowerCase();
+                  if (isInviteOnly) {
+                    const guestDoc = await db.collection("events").doc(eventId).collection("guestList").doc(email).get();
+                    if (!guestDoc.exists) {
+                      console.warn(`🚫 Blocked uninvited attendee in paid webhook: event=${eventId} email=${email}`);
+                      continue;
+                    }
+                  }
                   const docId = db.collection("attendees").doc().id;
                   const qrCode = uuidv4();
 
@@ -2477,7 +2488,14 @@ exports.stripeConnectWebhook = onRequest(
             const attendeeData = JSON.parse(session.metadata.attendee_data || "{}");
 
             if (eventId && attendeeData.email) {
-              const email = attendeeData.email.toLowerCase();
+              const email = attendeeData.email.trim().toLowerCase();
+              if (isInviteOnly) {
+                const guestDoc = await db.collection("events").doc(eventId).collection("guestList").doc(email).get();
+                if (!guestDoc.exists) {
+                  console.warn(`🚫 Blocked uninvited attendee in paid webhook: event=${eventId} email=${email}`);
+                  break;
+                }
+              }
               const docId = db.collection("attendees").doc().id;
               const qrCode = uuidv4();
               const mConsentShownRaw = session.metadata.marketing_consent_shown;
@@ -3140,19 +3158,42 @@ exports.createTicketCheckout = onRequest(
       const eventDoc = await db.collection("events").doc(eventId).get();
       const eventData = eventDoc.exists ? eventDoc.data() : {};
       const lang = eventDoc.exists ? getEventLang(eventData) : "it";
+
+      // Invite-only check: verify email is on guestList before creating Stripe checkout
+      const isInviteOnly = eventData.inviteOnly === true;
+      if (isInviteOnly) {
+        const normalizedEmail = String(email || "").trim().toLowerCase();
+        const guestDoc = await db
+          .collection("events")
+          .doc(eventId)
+          .collection("guestList")
+          .doc(normalizedEmail)
+          .get();
+        if (!guestDoc.exists) {
+          res.status(403).json({
+            error: lang === "en"
+              ? "This email is not on the guest list. If you think this is a mistake, please contact the organizer."
+              : "Questa email non risulta tra gli invitati. Se pensi sia un errore contatta l'organizzatore.",
+            code: "not_invited",
+          });
+          return;
+        }
+      }
+
       const eventShowMarketing = eventData.showMarketingConsent !== false;
       const eventShowPhoto = !eventData.isOnline && eventData.showPhotoConsent !== false;
       const mConsentShown = eventShowMarketing && (marketingConsentShown !== undefined ? Boolean(marketingConsentShown) : true);
       const mConsent = mConsentShown ? Boolean(marketingConsent) : false;
       const pConsent = eventShowPhoto && photoConsent !== undefined && photoConsent !== null ? Boolean(photoConsent) : null;
 
-      const ticketQuantity = Math.min(Math.max(parseInt(quantity) || 1, 1), 10);
+      // Group registrations are disabled on invite-only events
+      const ticketQuantity = isInviteOnly ? 1 : Math.min(Math.max(parseInt(quantity) || 1, 1), 10);
       const amountCents = Math.round(price * 100);
       const totalAmountCents = amountCents * ticketQuantity;
 
       // For group registrations, save pending data to Firestore
       let pendingRegId = null;
-      if (ticketQuantity > 1 && extraAttendees && extraAttendees.length > 0) {
+      if (!isInviteOnly && ticketQuantity > 1 && extraAttendees && extraAttendees.length > 0) {
         const pendingRef = db.collection("pending_registrations").doc();
         pendingRegId = pendingRef.id;
         await pendingRef.set({

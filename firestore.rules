@@ -60,6 +60,42 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
+    // Helper: check if user is staff of the organization owning the event
+    function isEventStaff(eventId) {
+      return isAuth()
+        && exists(/databases/$(database)/documents/events/$(eventId))
+        && isOrgStaff(get(/databases/$(database)/documents/events/$(eventId)).data.orgId);
+    }
+
+    // Helper: validate invite-only guestList entry (used on both create and update)
+    function isValidGuestListEntry(data, eventOrgId, guestEmail) {
+      return data.keys().hasAll(['email', 'orgId'])
+        && data.keys().hasOnly(['email', 'firstName', 'lastName', 'addedAt', 'orgId'])
+        && data.orgId == eventOrgId
+        && data.email is string
+        && data.email.size() > 0 && data.email.size() <= 254
+        && data.email.trim().lower() == guestEmail
+        && (!('firstName' in data) || data.firstName == null || (data.firstName is string && data.firstName.size() <= 80))
+        && (!('lastName' in data) || data.lastName == null || (data.lastName is string && data.lastName.size() <= 80))
+        && (!('addedAt' in data) || data.addedAt == null || data.addedAt is timestamp);
+    }
+
+    // Helper: check if public self-registration is permitted for an existing event
+    function canPublicRegisterForEvent(data) {
+      let eventData = get(/databases/$(database)/documents/events/$(data.eventId)).data;
+      return eventData.status == 'published'
+        && eventData.orgId == data.orgId
+        && (
+          !('registrationDeadline' in eventData)
+          || eventData.registrationDeadline == null
+          || request.time < eventData.registrationDeadline
+        )
+        && (
+          eventData.get('inviteOnly', false) != true
+          || exists(/databases/$(database)/documents/events/$(data.eventId)/guestList/$(data.email.trim().lower()))
+        );
+    }
+
     // ─── Users ─────────────────────────────────────────────────
     match /users/{userId} {
       allow read: if isAuth();
@@ -112,6 +148,18 @@ service cloud.firestore {
           && isValidFeedback(request.resource.data);
         allow update, delete: if false;
       }
+
+      // Invite-only guest list subcollection (doc ID = normalized lowercase trimmed email)
+      // Strictly staff-only: guest emails are PII and must never be publicly readable/queryable
+      match /guestList/{guestEmail} {
+        allow read, delete: if isEventStaff(eventId);
+        allow create, update: if isEventStaff(eventId)
+          && isValidGuestListEntry(
+            request.resource.data,
+            get(/databases/$(database)/documents/events/$(eventId)).data.orgId,
+            guestEmail
+          );
+      }
     }
 
     // ─── Attendees ─────────────────────────────────────────────
@@ -122,18 +170,13 @@ service cloud.firestore {
         (isAuth() && isOrgStaff(request.resource.data.orgId))
         || (
           request.resource.data.keys().hasAll(['eventId', 'orgId', 'firstName', 'lastName', 'email', 'qrCode', 'status'])
+          && request.resource.data.eventId is string
           && request.resource.data.firstName is string && request.resource.data.firstName.size() <= 80
           && request.resource.data.lastName is string && request.resource.data.lastName.size() <= 80
           && request.resource.data.email is string && request.resource.data.email.size() <= 254
-          && request.resource.data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+          && request.resource.data.email.matches('^[^@\\s/]+@[^@\\s/]+\\.[^@\\s/]+$')
           && exists(/databases/$(database)/documents/events/$(request.resource.data.eventId))
-          && get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.status == 'published'
-          && get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.orgId == request.resource.data.orgId
-          && (
-            !('registrationDeadline' in get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data)
-            || get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.registrationDeadline == null
-            || request.time < get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.registrationDeadline
-          )
+          && canPublicRegisterForEvent(request.resource.data)
         )
       );
       allow update: if isAuth() && isOrgStaff(resource.data.orgId) && !isOrgBlocked(resource.data.orgId);
