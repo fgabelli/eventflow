@@ -185,37 +185,39 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
         'registeredAt': nowTimestamp,
       });
 
-      // Register extra attendees in the same atomic batch
-      for (final extra in _extraAttendees) {
-        final extraEmailRaw = extra.emailCtrl.text.trim().toLowerCase();
-        // If extra attendee email is empty, default to primary attendee email so tickets are delivered
-        final extraEmail = extraEmailRaw.isNotEmpty ? extraEmailRaw : email;
-        final extraDocRef = db.collection(Collections.attendees).doc();
-        final extraQr = const Uuid().v4();
+      // Register extra attendees in the same atomic batch (disabled for invite-only events)
+      if (!event.inviteOnly) {
+        for (final extra in _extraAttendees) {
+          final extraEmailRaw = extra.emailCtrl.text.trim().toLowerCase();
+          // If extra attendee email is empty, default to primary attendee email so tickets are delivered
+          final extraEmail = extraEmailRaw.isNotEmpty ? extraEmailRaw : email;
+          final extraDocRef = db.collection(Collections.attendees).doc();
+          final extraQr = const Uuid().v4();
 
-        batch.set(extraDocRef, {
-          'eventId': widget.eventId,
-          'orgId': event.orgId,
-          'firstName': extra.firstNameCtrl.text.trim(),
-          'lastName': extra.lastNameCtrl.text.trim(),
-          'email': extraEmail,
-          'phone': null,
-          'category': 'Standard',
-          'status': RegistrationStatus.confirmed.name,
-          'checkInStatus': CheckInStatus.notCheckedIn.name,
-          'checkInTime': null,
-          'qrCode': extraQr,
-          'timeSlotId': _selectedSlotId,
-          'customData': _customFieldValues,
-          'privacyAccepted': true,
-          'privacyAcceptedAt': nowTimestamp,
-          'marketingConsent': marketingConsent,
-          'marketingConsentShown': marketingConsentShown,
-          'marketingConsentAt': marketingConsent ? nowTimestamp : null,
-          'photoConsent': photoConsent,
-          'photoConsentAt': (photoConsent == true) ? nowTimestamp : null,
-          'registeredAt': nowTimestamp,
-        });
+          batch.set(extraDocRef, {
+            'eventId': widget.eventId,
+            'orgId': event.orgId,
+            'firstName': extra.firstNameCtrl.text.trim(),
+            'lastName': extra.lastNameCtrl.text.trim(),
+            'email': extraEmail,
+            'phone': null,
+            'category': 'Standard',
+            'status': RegistrationStatus.confirmed.name,
+            'checkInStatus': CheckInStatus.notCheckedIn.name,
+            'checkInTime': null,
+            'qrCode': extraQr,
+            'timeSlotId': _selectedSlotId,
+            'customData': _customFieldValues,
+            'privacyAccepted': true,
+            'privacyAcceptedAt': nowTimestamp,
+            'marketingConsent': marketingConsent,
+            'marketingConsentShown': marketingConsentShown,
+            'marketingConsentAt': marketingConsent ? nowTimestamp : null,
+            'photoConsent': photoConsent,
+            'photoConsentAt': (photoConsent == true) ? nowTimestamp : null,
+            'registeredAt': nowTimestamp,
+          });
+        }
       }
 
       // Commit all attendees atomically (all succeed or none)
@@ -234,7 +236,16 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
       });
     } catch (e) {
       final errorMsg = e.toString().toLowerCase();
-      if (errorMsg.contains('already-exists')) {
+      final isPermissionDenied =
+          (e is FirebaseException && e.code == 'permission-denied') ||
+          errorMsg.contains('permission-denied');
+      if (event.inviteOnly && isPermissionDenied) {
+        _qrCodeData = null;
+        setState(() {
+          _registrationError = AppLocalizations.of(_localizedCtx ?? context)['invite_only_not_invited'];
+          _isSubmitting = false;
+        });
+      } else if (errorMsg.contains('already-exists')) {
         setState(() {
           _registrationError = AppLocalizations.of(_localizedCtx ?? context)['already_registered'];
           _isSubmitting = false;
@@ -285,14 +296,14 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
           'orgId': event.orgId,
           'eventTitle': event.title,
           'price': event.price,
-          'quantity': _totalAttendees,
+          'quantity': event.inviteOnly ? 1 : _totalAttendees,
           'firstName': _firstNameCtrl.text.trim(),
           'lastName': _lastNameCtrl.text.trim(),
           'email': _emailCtrl.text.trim().toLowerCase(),
           'phone': _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
           'slotId': _selectedSlotId,
           'customData': _customFieldValues,
-          'extraAttendees': _extraAttendees.isEmpty ? null : allAttendees.sublist(1),
+          'extraAttendees': (event.inviteOnly || _extraAttendees.isEmpty) ? null : allAttendees.sublist(1),
           'marketingConsent': showMarketing ? _marketingConsent : false,
           'marketingConsentShown': showMarketing,
           'photoConsent': showPhoto ? _photoConsent : null,
@@ -317,7 +328,9 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
             err.toLowerCase().contains('charges');
 
         setState(() {
-          if (isStripeNotActive) {
+          if (code == 'not_invited') {
+            _registrationError = AppLocalizations.of(_localizedCtx ?? context)['invite_only_not_invited'];
+          } else if (isStripeNotActive) {
             _registrationError = AppLocalizations.of(_localizedCtx ?? context)['ticket_sales_not_active'];
           } else {
             _registrationError = data['error'] ?? AppLocalizations.of(_localizedCtx ?? context)['payment_init_failed'];
@@ -625,6 +638,33 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
                   AppLocalizations.of(_localizedCtx ?? context)['register_subtitle'],
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
+                if (event.inviteOnly) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.lock_outline_rounded, size: 18, color: AppColors.primary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            AppLocalizations.of(_localizedCtx ?? context)['invite_only_banner'],
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 20),
 
                 Form(
@@ -780,8 +820,8 @@ class _PublicRegistrationScreenState extends State<PublicRegistrationScreen> {
                   ),
                 ),
 
-                // Group Registration (only if organizer enabled it)
-                if (event.allowGroupRegistration && !event.isFull && !event.isRegistrationDeadlinePassed) ...[
+                // Group Registration (only if organizer enabled it and event is not invite-only)
+                if (event.allowGroupRegistration && !event.inviteOnly && !event.isFull && !event.isRegistrationDeadlinePassed) ...[
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
